@@ -73,7 +73,6 @@ def _build_resource_template(cfg, namespace_ref):
     config_repo = cfg.get("config_repo", repo_url)
     config_path = cfg.get("config_path", f"instance/{config_name}")
     workflow = cfg.get("workflow", "jira-sprint")
-    slack_webhook_url = cfg.get("slack_webhook_url", "")
 
     gcp_project_id = cfg["gcp_project_id"]
     gcp_region = cfg.get("gcp_region", "global")
@@ -105,8 +104,6 @@ def _build_resource_template(cfg, namespace_ref):
 
     params.append(f"      BOT_INSTANCE_ID: {_yaml_quote(instance_id)}")
 
-    if slack_webhook_url:
-        params.append(f"      SLACK_WEBHOOK_URL: {_yaml_quote(slack_webhook_url)}")
     slack_notify_mode = cfg.get("slack_notify_mode", "")
     if slack_notify_mode:
         params.append(f"      SLACK_NOTIFY_MODE: {_yaml_quote(slack_notify_mode)}")
