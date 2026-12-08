@@ -1299,12 +1299,25 @@ test("deployed fabric queue restores existing review state from its task documen
   const number = 3687;
   const head = "a".repeat(40);
   const base = "b".repeat(40);
+  const feedback = (id, status, disposition, commentId) => ({
+    id,
+    status,
+    severity: "not recorded",
+    source_dimensions: [],
+    category: "participant_feedback",
+    source: "issue comment",
+    source_author: "reviewer",
+    source_comment_key: `issue:${commentId}`,
+    source_comment_url: `https://github.com/${repo}/pull/${number}#issuecomment-${commentId}`,
+    source_comment_updated_at: "2026-12-08T13:00:00Z",
+    claim: "Keep this comment in the participant-feedback ledger.",
+    disposition,
+  });
   const findings = [
     { id: "F1", status: "addressed" },
     { id: "F2", status: "addressed" },
-    { id: "C1", status: "rejected", status_note: "secret-ledger-content" },
-    { id: "C1", status: "addressed" },
-    ...Array.from({ length: 18 }, (_, index) => ({ id: `C${index + 2}`, status: "addressed" })),
+    feedback("C1", "informational", "informational", 101),
+    feedback("C2", "superseded", "follow-up", 102),
   ];
   const payload = deflateSync(Buffer.from(JSON.stringify({ version: 1, repo, pr: number, head_sha: head, base_sha: base, update_count: 1, findings }))).toString("base64url");
   const body = `## Review 2\n\nSummary\n\n<!-- dev-review-bot:fabric-access-review:${head}:${base} -->\n<!-- dev-review-bot:review-ledger:v1:${payload} -->`;
@@ -1344,7 +1357,17 @@ test("deployed fabric queue restores existing review state from its task documen
                       revision: 1,
                       external_key: task.external_key,
                       source_type: "github",
-                      data: { schema_version: 1, findings },
+                      data: {
+                        schema_version: 1,
+                        task_key: task.external_key,
+                        repo,
+                        pr: number,
+                        head_sha: head,
+                        base_sha: base,
+                        update_count: 1,
+                        findings,
+                        risk_assessment: null,
+                      },
                     }),
               }],
             },
