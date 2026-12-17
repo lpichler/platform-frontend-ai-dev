@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
+import { stringify } from "yaml";
 import { fabricProjectState } from "../dist/preflights/fabric-project-state/index.js";
 import {
   linkedIssues,
@@ -206,6 +207,18 @@ async function run(options = {}) {
       baseUrl: "https://proxy.example/service",
       fetch: async (url, init) => {
         const { pathname, searchParams } = new URL(url);
+        if (
+          pathname ===
+          "/service/gitlab/api/v4/projects/example-org%2Ftest-catalog/repository/files/config%2Fagents.yaml"
+        ) {
+          assert.equal(init.method, "GET");
+          assert.equal(searchParams.get("ref"), "main");
+          assert.ok(options.catalog, "expected the preflight to read a configured catalog");
+          return Response.json({
+            encoding: "base64",
+            content: Buffer.from(stringify(options.catalog)).toString("base64"),
+          });
+        }
         if (pathname === "/service/jira/rest/api/3/search/jql") {
           assert.equal(init.method, "POST");
           const query = JSON.parse(init.body);
@@ -350,7 +363,7 @@ function plannerTaskDocument(children, { snapshotChildren = children } = {}) {
   };
 }
 
-test("preflight tracks a Framework-owned Chrome ticket through its approved delegation", async (t) => {
+test("preflight tracks a Framework-owned Chrome ticket using the shared catalog and an empty local map", async (t) => {
   const delegation = { agent: "framework-config", team_id: "framework-team", label: "hcc-ai-bot" };
   const chrome = ticket(3, {
     [teamFieldId]: { id: delegation.team_id },
@@ -359,9 +372,26 @@ test("preflight tracks a Framework-owned Chrome ticket through its approved dele
   const delegatedControl = structuredClone(control);
   delegatedControl.fields.labels.push("repo:insights-chrome");
   const document = plannerTaskDocument([chrome]);
-  const delegatedRepos = {
-    ...repos,
-    "insights-chrome": { upstream: repos.demo.upstream, delegated_implementation: delegation },
+  const catalog = {
+    repositories: {
+      ...repos,
+      "insights-chrome": { upstream: repos.demo.upstream },
+      "internal-repo": {
+        upstream: "https://gitlab.example/example-org/internal-repo.git",
+        host: "gitlab",
+      },
+    },
+    teams: {
+      framework: { jira_team_id: delegation.team_id, repositories: [{ name: "insights-chrome" }] },
+    },
+    agents: {
+      "framework-config": {
+        role: "implementation",
+        teams: ["framework"],
+        trigger: { jira: { labels: [delegation.label] }, use_repository_label: true },
+        repositories: [{ name: "insights-chrome", jira: [{ labels: ["repo:insights-chrome"] }] }],
+      },
+    },
   };
   document.data.validation_manifest = {
     delegated_implementations: { "insights-chrome": delegation },
@@ -371,7 +401,12 @@ test("preflight tracks a Framework-owned Chrome ticket through its approved dele
   const options = {
     control: delegatedControl,
     children: [chrome],
-    repos: delegatedRepos,
+    repos: {},
+    catalog,
+    params: {
+      repository_catalog:
+        "https://gitlab.example/example-org/test-catalog/-/blob/main/config/agents.yaml",
+    },
     tasks: [task("previous-snapshot")],
     taskDocuments: { [control.key]: document },
   };
